@@ -78,6 +78,7 @@ from .jsonrpc import (
 from .utils import (
     MIDDLEWARE_RUN_DIR,
     ProgressBar,
+    TCPKeepalive,
     undefined,
     UndefinedType,
     set_socket_options,
@@ -105,6 +106,7 @@ class Client:
         call_timeout: float | UndefinedType = undefined,
         verify_ssl=True,
         handshake_timeout: float | UndefinedType = undefined,
+        tcp_keepalive: TCPKeepalive = TCPKeepalive(),
     ):
         """Initialize either a `JSONRPCClient` or a `LegacyClient`.
 
@@ -122,6 +124,7 @@ class Client:
             verify_ssl: `True` if SSL certificate should be verified before connecting.
             handshake_timeout: Number of seconds to wait for the connection handshake to complete. Defaults to 60
                 if `uri` contains an API version and to 10 otherwise.
+            tcp_keepalive: TCP keepalive settings for the socket. Unix domain sockets ignore them.
 
         Raises:
             ClientException: `WSClient` timed out or some other connection error occurred.
@@ -143,6 +146,7 @@ class Client:
             call_timeout,
             verify_ssl,
             handshake_timeout,
+            tcp_keepalive,
         )
 
     def uri_check(self, uri: str | None, py_exceptions: bool):
@@ -177,6 +181,7 @@ class WSClient:
         client: "JSONRPCClient",
         reserved_ports: bool = False,
         verify_ssl: bool = True,
+        tcp_keepalive: TCPKeepalive = TCPKeepalive(),
     ):
         """Initialize a `WSClient`.
 
@@ -185,12 +190,14 @@ class WSClient:
             client: Reference to the `JSONRPCClient` instance that uses this object.
             reserved_ports: `True` if the `socket` should bind to a reserved port, i.e. 600-1024.
             verify_ssl: `True` if SSL certificate should be verified before connecting.
+            tcp_keepalive: TCP keepalive settings for the `socket`. Unix domain sockets ignore them.
 
         """
         self.url = url
         self.client = client
         self.reserved_ports = reserved_ports
         self.verify_ssl = verify_ssl
+        self.tcp_keepalive = tcp_keepalive
 
         self.socket: socket.socket
         self.app: WebSocketApp
@@ -320,7 +327,7 @@ class WSClient:
         """
         # TCP keepalive settings don't apply to local unix sockets
         if UNIX_SOCKET_PREFIX not in self.url:
-            set_socket_options(self.socket)
+            set_socket_options(self.socket, self.tcp_keepalive)
 
         # if we're able to connect put socket in blocking mode
         # until all operations complete or error is raised
@@ -535,6 +542,7 @@ class JSONRPCClient:
         call_timeout: float | UndefinedType = undefined,
         verify_ssl=True,
         handshake_timeout: float | UndefinedType = undefined,
+        tcp_keepalive: TCPKeepalive = TCPKeepalive(),
     ):
         """Initialize a `JSONRPCClient`.
 
@@ -550,6 +558,7 @@ class JSONRPCClient:
             verify_ssl: `True` if SSL certificate should be verified before connecting.
             handshake_timeout: Number of seconds to wait for the connection handshake to complete. Defaults to 60
                 if `uri` contains an API version and to 10 otherwise.
+            tcp_keepalive: TCP keepalive settings for the socket. Unix domain sockets ignore them.
 
         Raises:
             ClientException: `WSClient` timed out or some other connection error occurred.
@@ -591,6 +600,7 @@ class JSONRPCClient:
             client=self,
             reserved_ports=reserved_ports,
             verify_ssl=verify_ssl,
+            tcp_keepalive=tcp_keepalive,
         )
         self._ws.connect()
         self._connected.wait(handshake_timeout)
