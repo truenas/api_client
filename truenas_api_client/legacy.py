@@ -58,7 +58,11 @@ class WSClient:
         unix_socket_prefix = "ws+unix://"
         if self.url.startswith(unix_socket_prefix):
             self.socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            self.socket.connect(self.url.removeprefix(unix_socket_prefix))
+            try:
+                self.socket.connect(self.url.removeprefix(unix_socket_prefix))
+            except Exception:
+                self.socket.close()
+                raise
             app_url = "ws://localhost/websocket"  # Adviced by official docs to use dummy hostname
         elif self.reserved_ports:
             # reserved_ports uses a raw socket and never negotiates TLS, so it only supports a
@@ -103,6 +107,20 @@ class WSClient:
 
     def send(self, data):
         return self.app.send(data)
+
+    def abort(self):
+        """Shut down and close the `socket`, also before the `WebSocket` handshake has finished.
+
+        `close()` does nothing to a `WebSocketApp` that has not finished its handshake, and the
+        `run_forever` thread then waits in `recv()` for as long as the server keeps the connection open.
+
+        """
+        try:
+            # Wake up the thread that waits in `recv()`.
+            self.socket.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        self.socket.close()
 
     def close(self):
         self.app.close()
@@ -282,11 +300,16 @@ class LegacyClient:
             tcp_keepalive=tcp_keepalive,
         )
         self._ws.connect()
-        self._connected.wait(handshake_timeout)
-        if not self._connected.is_set():
-            raise ClientException("Failed connection handshake")
-        if self._connection_error is not None:
-            raise ClientException(self._connection_error)
+        try:
+            self._connected.wait(handshake_timeout)
+            if not self._connected.is_set():
+                raise ClientException("Failed connection handshake")
+            if self._connection_error is not None:
+                raise ClientException(self._connection_error)
+        except BaseException:
+            # The caller gets no client to close, so close the connection here.
+            self._ws.abort()
+            raise
 
     def __enter__(self):
         return self
